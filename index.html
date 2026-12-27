@@ -454,5 +454,134 @@
 })();
 
 
-</script></body>
+</script>
+ <!-- أدوات طلبية المتكاملة: تثبيت التطبيق + قارئ الباركود بالكاميرا + توليد باركود -->
+<div id="talabiya-tools" style="position:fixed;bottom:85px;left:14px;z-index:99999;display:flex;flex-direction:column;gap:8px;font-family:Cairo,sans-serif;">
+  <button id="pwa-install-btn" style="background:#1e2a8a;color:#fff;border:none;padding:11px 16px;border-radius:50px;box-shadow:0 4px 12px rgba(0,0,0,0.3);font-weight:bold;font-size:13px;cursor:pointer;">📲 تثبيت التطبيق</button>
+  <button id="scan-barcode-btn" style="background:#f97316;color:#fff;border:none;padding:11px 16px;border-radius:50px;box-shadow:0 4px 12px rgba(0,0,0,0.3);font-weight:bold;font-size:13px;cursor:pointer;">📷 قارئ الباركود</button>
+  <button id="gen-barcode-btn" style="background:#0f766e;color:#fff;border:none;padding:11px 16px;border-radius:50px;box-shadow:0 4px 12px rgba(0,0,0,0.3);font-weight:bold;font-size:13px;cursor:pointer;">🏷️ صنع باركود</button>
+</div>
+
+<!-- نافذة قارئ الباركود بالكاميرا -->
+<div id="scanner-box" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:100000;align-items:center;justify-content:center;padding:16px;font-family:Cairo,sans-serif;">
+  <div style="background:#fff;padding:16px;border-radius:16px;width:100%;max-width:340px;text-align:center;">
+    <div style="font-weight:bold;color:#1e2a8a;margin-bottom:10px;">وجّه الكاميرا نحو الباركود</div>
+    <div id="qr-reader" style="width:100%;"></div>
+    <button id="close-scanner-btn" style="margin-top:12px;background:#dc2626;color:#fff;border:none;padding:10px;border-radius:8px;width:100%;font-weight:bold;cursor:pointer;">إغلاق الكاميرا</button>
+  </div>
+</div>
+
+<!-- نافذة صنع وطباعة الباركود -->
+<div id="gen-box" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:100000;align-items:center;justify-content:center;padding:16px;font-family:Cairo,sans-serif;">
+  <div style="background:#fff;padding:16px;border-radius:16px;width:100%;max-width:340px;text-align:center;">
+    <div style="font-weight:bold;color:#0f766e;margin-bottom:10px;">إنشاء ملصق باركود لمنتج</div>
+    <input id="barcode-text-input" type="text" placeholder="اكتب رقم أو رمز المنتج..." style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;margin-bottom:10px;text-align:center;box-sizing:border-box;">
+    <button id="make-barcode-action" style="background:#0f766e;color:#fff;border:none;padding:10px;border-radius:8px;width:100%;font-weight:bold;margin-bottom:10px;cursor:pointer;">توليد الباركود</button>
+    <div style="background:#f8fafc;padding:10px;border-radius:8px;overflow-x:auto;"><svg id="barcode-svg"></svg></div>
+    <div style="display:flex;gap:8px;margin-top:12px;">
+      <button onclick="window.print()" style="flex:1;background:#1e2a8a;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:bold;cursor:pointer;">🖨️ طباعة</button>
+      <button id="close-gen-btn" style="flex:1;background:#dc2626;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:bold;cursor:pointer;">إغلاق</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // تحميل مكتبات قراءة وصنع الباركود بالروابط الصحيحة
+  (function() {
+    const s1 = document.createElement('script');
+    s1.src = 'https://unpkg.' + 'com/html5-qrcode';
+    document.head.appendChild(s1);
+
+    const s2 = document.createElement('script');
+    s2.src = 'https://cdn.jsdelivr.' + 'net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js';
+    document.head.appendChild(s2);
+  })();
+
+  // 1. زر تثبيت التطبيق
+  let deferredPrompt;
+  const installBtn = document.getElementById('pwa-install-btn');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+  });
+  installBtn.addEventListener('click', async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') installBtn.style.display = 'none';
+      deferredPrompt = null;
+    } else {
+      alert('لتثبيت تطبيق طلبية على شاشتك:\n1. اضغط على النقاط الثلاث (⋮) في أعلى المتصفح.\n2. اختر "إضافة إلى الشاشة الرئيسية" ثم اضغط تثبيت.');
+    }
+  });
+
+  // 2. قارئ الباركود بالكاميرا
+  const scanBtn = document.getElementById('scan-barcode-btn');
+  const closeBtn = document.getElementById('close-scanner-btn');
+  const scannerBox = document.getElementById('scanner-box');
+  let html5Qr;
+
+  scanBtn.addEventListener('click', () => {
+    if (typeof Html5Qrcode === 'undefined') {
+      alert('جاري تحميل أداة الكاميرا، انتظر ثانيتين واضغط مرة أخرى.');
+      return;
+    }
+    scannerBox.style.display = 'flex';
+    html5Qr = new Html5Qrcode("qr-reader");
+    html5Qr.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 150 } },
+      (code) => {
+        navigator.clipboard?.writeText(code);
+        const input = document.querySelector('input[type="text"]:not(#barcode-text-input), input[type="search"]');
+        if (input) {
+          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          nativeSetter.call(input, code);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        alert("تم قراءة الباركود ونسخه: " + code);
+        stopScan();
+      },
+      () => {}
+    ).catch((err) => {
+      alert("يرجى السماح للتطبيق باستخدام الكاميرا: " + err);
+      scannerBox.style.display = 'none';
+    });
+  });
+
+  function stopScan() {
+    if (html5Qr) {
+      html5Qr.stop().then(() => scannerBox.style.display = 'none').catch(() => scannerBox.style.display = 'none');
+    } else {
+      scannerBox.style.display = 'none';
+    }
+  }
+  closeBtn.addEventListener('click', stopScan);
+
+  // 3. صانع ومُولّد الباركود
+  const genBtn = document.getElementById('gen-barcode-btn');
+  const genBox = document.getElementById('gen-box');
+  const closeGenBtn = document.getElementById('close-gen-btn');
+  const makeBarcodeAction = document.getElementById('make-barcode-action');
+
+  genBtn.addEventListener('click', () => {
+    genBox.style.display = 'flex';
+    const randomCode = '621' + Math.floor(100000000 + Math.random() * 900000000);
+    document.getElementById('barcode-text-input').value = randomCode;
+    if (typeof JsBarcode !== 'undefined') {
+      JsBarcode("#barcode-svg", randomCode, { format: "CODE128", width: 2, height: 60, displayValue: true });
+    }
+  });
+
+  makeBarcodeAction.addEventListener('click', () => {
+    const val = document.getElementById('barcode-text-input').value.trim();
+    if (!val) return alert('اكتب رقماً أولاً');
+    if (typeof JsBarcode !== 'undefined') {
+      JsBarcode("#barcode-svg", val, { format: "CODE128", width: 2, height: 60, displayValue: true });
+    }
+  });
+
+  closeGenBtn.addEventListener('click', () => { genBox.style.display = 'none'; });
+</script>
+  </body>
 </html>
