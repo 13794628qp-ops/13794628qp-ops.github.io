@@ -583,5 +583,10 @@
 
   closeGenBtn.addEventListener('click', () => { genBox.style.display = 'none'; });
 </script>
+<script>
+  if (!window.location.hash || window.location.hash === '#' || window.location.hash === '#/') {
+    window.location.replace('#/talabiya');
+  }
+</script>
   </body>
 </html>
